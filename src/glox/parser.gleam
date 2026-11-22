@@ -2,6 +2,7 @@ import gleam/list
 import gleam/string
 import glox/abstract_syntax_tree as ast
 import glox/parser_combinator as pc
+import glox/util.{type Position, Position}
 
 // Main function
 
@@ -57,8 +58,15 @@ fn string_without_trailing_whitespace(str: String) -> pc.Parser(String) {
 
 // AST Parsing functions
 
-fn parse_token(token_string: String, token_value: a) -> pc.Parser(a) {
-  pc.parse_as(string_without_trailing_whitespace(token_string), token_value)
+fn parse_token(
+  token_string: String,
+  constructor_function: fn(Position) -> a,
+) -> pc.Parser(a) {
+  use current_position <- pc.sequence(pc.get_position())
+  pc.parse_as(
+    string_without_trailing_whitespace(token_string),
+    constructor_function(current_position),
+  )
 }
 
 fn parse_indentifier() -> pc.Parser(ast.Identifier) {
@@ -97,10 +105,9 @@ fn parse_literal_number() -> pc.Parser(ast.Expr) {
 }
 
 fn parse_literal_bool() -> pc.Parser(ast.Expr) {
-  use current_position <- pc.sequence(pc.get_position())
   pc.choice(
-    parse_token("true", ast.LiteralBool(True, current_position)),
-    parse_token("false", ast.LiteralBool(False, current_position)),
+    parse_token("true", ast.LiteralBool(True, _)),
+    parse_token("false", ast.LiteralBool(False, _)),
   )
 }
 
@@ -114,23 +121,18 @@ fn parse_expr() -> pc.Parser(ast.Expr) {
 }
 
 fn parse_primary() -> pc.Parser(ast.Expr) {
-  use current_position <- pc.sequence(pc.get_position())
   pc.choice_list([
     parse_literal_number(),
     parse_literal_string(),
     parse_literal_bool(),
-    parse_token("Nil", ast.LoxNil(current_position)),
+    parse_token("Nil", ast.LoxNil),
     parse_grouping(),
     parse_variable(),
   ])
 }
 
 fn parse_unary_operator() -> pc.Parser(ast.UnaryOperator) {
-  use current_position <- pc.sequence(pc.get_position())
-  pc.choice(
-    parse_token("-", ast.NUMNEGATE(current_position)),
-    parse_token("!", ast.BOOLNEGATE(current_position)),
-  )
+  pc.choice(parse_token("-", ast.NUMNEGATE), parse_token("!", ast.BOOLNEGATE))
 }
 
 fn parse_unary() -> pc.Parser(ast.Expr) {
@@ -145,11 +147,7 @@ fn parse_unary() -> pc.Parser(ast.Expr) {
 }
 
 fn parse_factor_token() -> pc.Parser(ast.BinaryOperator) {
-  use current_position <- pc.sequence(pc.get_position())
-  pc.choice(
-    parse_token("/", ast.DIVIDE(current_position)),
-    parse_token("*", ast.TIMES(current_position)),
-  )
+  pc.choice(parse_token("/", ast.DIVIDE), parse_token("*", ast.TIMES))
 }
 
 fn parse_factor() -> pc.Parser(ast.Expr) {
@@ -157,11 +155,7 @@ fn parse_factor() -> pc.Parser(ast.Expr) {
 }
 
 fn parse_term_token() -> pc.Parser(ast.BinaryOperator) {
-  use current_position <- pc.sequence(pc.get_position())
-  pc.choice(
-    parse_token("-", ast.MINUS(current_position)),
-    parse_token("+", ast.PLUS(current_position)),
-  )
+  pc.choice(parse_token("-", ast.MINUS), parse_token("+", ast.PLUS))
 }
 
 fn parse_term() -> pc.Parser(ast.Expr) {
@@ -169,12 +163,11 @@ fn parse_term() -> pc.Parser(ast.Expr) {
 }
 
 fn parse_comparator_token() -> pc.Parser(ast.BinaryOperator) {
-  use current_position <- pc.sequence(pc.get_position())
   pc.choice_list([
-    pc.try(parse_token(">", ast.GREATER(current_position))),
-    parse_token(">=", ast.GREATEREQUAL(current_position)),
-    pc.try(parse_token("<", ast.LESS(current_position))),
-    parse_token("<=", ast.LESSEQUAL(current_position)),
+    pc.try(parse_token(">", ast.GREATER)),
+    parse_token(">=", ast.GREATEREQUAL),
+    pc.try(parse_token("<", ast.LESS)),
+    parse_token("<=", ast.LESSEQUAL),
   ])
 }
 
@@ -183,11 +176,7 @@ fn parse_comparison() -> pc.Parser(ast.Expr) {
 }
 
 fn parse_equality_token() -> pc.Parser(ast.BinaryOperator) {
-  use current_position <- pc.sequence(pc.get_position())
-  pc.choice(
-    parse_token("==", ast.EQUAL(current_position)),
-    parse_token("!=", ast.NOTEQUAL(current_position)),
-  )
+  pc.choice(parse_token("==", ast.EQUAL), parse_token("!=", ast.NOTEQUAL))
 }
 
 fn parse_equality() -> pc.Parser(ast.Expr) {
@@ -213,6 +202,33 @@ fn parse_binary(
   pc.return(tree)
 }
 
+fn parse_logical_and() -> pc.Parser(ast.Expr) {
+  parse_logical(parse_equality(), parse_token("and", ast.LOGICALAND(_)))
+}
+
+fn parse_logical_or() -> pc.Parser(ast.Expr) {
+  parse_logical(parse_logical_and(), parse_token("or", ast.LOGICALOR(_)))
+}
+
+fn parse_logical(
+  argument_parser: pc.Parser(ast.Expr),
+  token_parser: pc.Parser(ast.LogicalOperator),
+) -> pc.Parser(ast.Expr) {
+  use left <- pc.sequence(argument_parser)
+  use token_and_right_pairs <- pc.sequence(
+    pc.many({
+      use token <- pc.sequence(token_parser)
+      use right <- pc.sequence(argument_parser)
+      pc.return(#(token, right))
+    }),
+  )
+  let tree =
+    list.fold(token_and_right_pairs, left, fn(acc, item) {
+      ast.Logical(acc, item.0, item.1)
+    })
+  pc.return(tree)
+}
+
 fn parse_assignment() -> pc.Parser(ast.Expr) {
   pc.choice(
     pc.try({
@@ -221,7 +237,7 @@ fn parse_assignment() -> pc.Parser(ast.Expr) {
       use expression <- pc.sequence(parse_assignment())
       pc.return(ast.Assignment(identifier, expression))
     }),
-    parse_equality(),
+    parse_logical_or(),
   )
 }
 
@@ -238,17 +254,35 @@ fn parse_expression_statement() -> pc.Parser(ast.Declaration) {
   pc.return(ast.ExpressionStatement(expression))
 }
 
+fn parse_if_statement() -> pc.Parser(ast.Declaration) {
+  use _ <- pc.sequence(string_without_trailing_whitespace("if"))
+  use _ <- pc.sequence(character_without_trailing_whitespace("("))
+  use condition <- pc.sequence(parse_expr())
+  use _ <- pc.sequence(character_without_trailing_whitespace(")"))
+  use if_branch <- pc.sequence(parse_statement())
+  use else_branch <- pc.sequence(
+    pc.once_or_none({
+      use _ <- pc.sequence(string_without_trailing_whitespace("else "))
+      parse_statement()
+    }),
+  )
+  pc.return(ast.IfStatement(condition:, if_branch:, else_branch:))
+}
+
 fn parse_block() -> pc.Parser(ast.Declaration) {
   use _ <- pc.sequence(character_without_trailing_whitespace("{"))
   use statements <- pc.sequence(pc.many(parse_declaration()))
   use _ <- pc.sequence(character_without_trailing_whitespace("}"))
   pc.return(ast.Block(statements))
-
-
 }
 
 fn parse_statement() -> pc.Parser(ast.Declaration) {
-  pc.choice_list([parse_print_statement(), parse_expression_statement(), parse_block()])
+  pc.choice_list([
+    parse_print_statement(),
+    parse_expression_statement(),
+    parse_if_statement(),
+    parse_block(),
+  ])
 }
 
 fn parse_variable_declaration() -> pc.Parser(ast.Declaration) {
@@ -279,6 +313,6 @@ fn parse_program() -> pc.Parser(ast.Program) {
   // Discard whitespace at beginning of file
   use _ <- pc.sequence(pc.many(whitespace()))
   use program <- pc.sequence(pc.many(parse_declaration()))
-  //use _ <- pc.sequence(pc.eof())
+  use _ <- pc.sequence(pc.eof())
   pc.return(program)
 }

@@ -34,5 +34,3 @@ pub fn two_print_test() -> Nil {
     ast.PrintStatement(ast.LiteralString("hello", Position(0, 18, 18))),
   ])
 }
-
-

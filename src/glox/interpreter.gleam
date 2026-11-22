@@ -399,6 +399,13 @@ fn eval_binary(
   }
 }
 
+fn expr_truthy(expression: ExprReturnType) -> Bool {
+  case expression {
+    ExprBool(False) | ExprNil -> False
+    _ -> True
+  }
+}
+
 fn negate_expr(expression: ExprReturnType) -> Evaluator(ExprResult) {
   case expression {
     ExprNil -> state.return(Ok(ExprBool(True)))
@@ -446,10 +453,29 @@ fn eval_assignment(
   state.return(Ok(evaluated_value))
 }
 
+fn eval_logical(
+  left: ast.Expr,
+  operator: ast.LogicalOperator,
+  right: ast.Expr,
+) -> Evaluator(ExprResult) {
+  use left_value <- state.try_bind(eval_expr(left))
+  case expr_truthy(left_value), operator {
+    // Short-circuit cases
+    True, ast.LOGICALOR(_) | False, ast.LOGICALAND(_) ->
+      state.return(Ok(left_value))
+    // Non-Short-circuit cases
+    _, _ -> {
+      use right_value <- state.try_bind(eval_expr(right))
+      state.return(Ok(right_value))
+    }
+  }
+}
+
 fn eval_expr(expression: ast.Expr) -> Evaluator(ExprResult) {
   case expression {
     ast.Binary(left, operator, right) -> eval_binary(left, operator, right)
     ast.Unary(operator, expression) -> eval_unary(operator, expression)
+    ast.Logical(left, operator, right) -> eval_logical(left, operator, right)
     ast.Grouping(inner) -> eval_expr(inner)
     ast.Assignment(variable, value) -> eval_assignment(variable, value)
     ast.Variable(variable) -> eval_variable(variable)
@@ -500,14 +526,31 @@ fn eval_statement(statement: ast.Declaration) -> Evaluator(Nil) {
         }
       }
     }
-    ast.Block(statement_list) -> { 
-      use _ <- state.bind(state.modify(fn(state) { InterpreterState(..state, environment: Environment(dict.new(), Ok(state.environment))) }))
-      use _ <- state.bind(state.for_each(run: eval_statement, over: statement_list))
-      use _ <- state.bind(state.modify(fn(state) { 
-        let assert InterpreterState(environment: Environment(enclosing_scope:Ok(outer_scope), ..), ..) = state
-        InterpreterState(..state, environment: outer_scope) }))
+    ast.IfStatement(condition:, if_branch:, else_branch:) -> todo
+    ast.Block(statement_list) -> {
+      use _ <- state.bind(
+        state.modify(fn(state) {
+          InterpreterState(
+            ..state,
+            environment: Environment(dict.new(), Ok(state.environment)),
+          )
+        }),
+      )
+      use _ <- state.bind(state.for_each(
+        run: eval_statement,
+        over: statement_list,
+      ))
+      use _ <- state.bind(
+        state.modify(fn(state) {
+          let assert InterpreterState(
+            environment: Environment(enclosing_scope: Ok(outer_scope), ..),
+            ..,
+          ) = state
+          InterpreterState(..state, environment: outer_scope)
+        }),
+      )
       state.return(Nil)
-      }
+    }
   }
 }
 

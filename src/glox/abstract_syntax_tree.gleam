@@ -38,6 +38,11 @@ pub type BinaryOperator {
   LESSEQUAL(position: Position)
 }
 
+pub type LogicalOperator {
+  LOGICALOR(position: Position)
+  LOGICALAND(position: Position)
+}
+
 pub fn binary_operator_to_string(operator: BinaryOperator) -> String {
   case operator {
     DIVIDE(_) -> "division (/)"
@@ -56,6 +61,7 @@ pub fn binary_operator_to_string(operator: BinaryOperator) -> String {
 pub type Expr {
   Assignment(name: Identifier, value: Expr)
   Binary(left: Expr, operator: BinaryOperator, right: Expr)
+  Logical(left: Expr, operator: LogicalOperator, right: Expr)
   Grouping(expression: Expr)
   LiteralString(value: String, position: Position)
   LiteralNumber(value: Float, position: Position)
@@ -69,6 +75,7 @@ pub type Declaration {
   VariableDeclaration(name: Identifier, initializer: Expr)
   ExpressionStatement(expression: Expr)
   PrintStatement(expression: Expr)
+  IfStatement(condition: Expr, if_branch: Declaration, else_branch: Result(Declaration, Nil))
   Block(statement_list: List(Declaration))
 }
 

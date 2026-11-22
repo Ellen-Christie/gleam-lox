@@ -88,3 +88,11 @@ pub fn blocks_have_scope_test() -> Nil {
   prints_these("var x = 1; {print x; x = 2; print x; var x = 3; print x;} print x;", ["1.0", "2.0", "3.0", "2.0"])
 }
 
+pub fn logical_and_short_circuits_test() -> Nil {
+  prints("var x = 1; false and (x = x + 1); print x;", "1.0")
+}
+
+pub fn logical_or_short_circuits_test() -> Nil {
+  prints("var x = 1; true or (x = x + 1); print x;", "1.0")
+}
+
