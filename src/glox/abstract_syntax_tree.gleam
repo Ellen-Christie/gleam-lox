@@ -8,7 +8,6 @@ pub type Identifier {
   Identifier(name: IdentifierName, position: Position)
 }
 
-
 fn identifier_to_string(identifier: Identifier) -> String {
   "identifier: \"" <> identifier.name.name <> "\""
 }
@@ -75,8 +74,14 @@ pub type Declaration {
   VariableDeclaration(name: Identifier, initializer: Expr)
   ExpressionStatement(expression: Expr)
   PrintStatement(expression: Expr)
-  IfStatement(condition: Expr, if_branch: Declaration, else_branch: Result(Declaration, Nil))
+  WhileStatement(condition: Expr, body: Declaration)
+  IfStatement(
+    condition: Expr,
+    if_branch: Declaration,
+    else_branch: Result(Declaration, Nil),
+  )
   Block(statement_list: List(Declaration))
 }
 
-pub type Program = List(Declaration)
+pub type Program =
+  List(Declaration)

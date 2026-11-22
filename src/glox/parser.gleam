@@ -269,6 +269,15 @@ fn parse_if_statement() -> pc.Parser(ast.Declaration) {
   pc.return(ast.IfStatement(condition:, if_branch:, else_branch:))
 }
 
+fn parse_while_statement() -> pc.Parser(ast.Declaration) {
+  use _ <- pc.sequence(string_without_trailing_whitespace("while"))
+  use _ <- pc.sequence(character_without_trailing_whitespace("("))
+  use condition <- pc.sequence(parse_expr())
+  use _ <- pc.sequence(character_without_trailing_whitespace(")"))
+  use body <- pc.sequence(parse_statement())
+  pc.return(ast.WhileStatement(condition:, body:))
+}
+
 fn parse_block() -> pc.Parser(ast.Declaration) {
   use _ <- pc.sequence(character_without_trailing_whitespace("{"))
   use statements <- pc.sequence(pc.many(parse_declaration()))
@@ -281,6 +290,7 @@ fn parse_statement() -> pc.Parser(ast.Declaration) {
     parse_print_statement(),
     parse_expression_statement(),
     parse_if_statement(),
+    parse_while_statement(),
     parse_block(),
   ])
 }

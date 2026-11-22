@@ -514,8 +514,8 @@ fn eval_statement(statement: ast.Declaration) -> Evaluator(Nil) {
       }
     }
     ast.VariableDeclaration(name, initialiser) -> {
-      use variable_value <- state.bind(eval_expr(initialiser))
-      case variable_value {
+      use variable_result <- state.bind(eval_expr(initialiser))
+      case variable_result {
         Ok(variable) -> {
           use <- define_var(name, variable)
           state.return(Nil)
@@ -526,13 +526,33 @@ fn eval_statement(statement: ast.Declaration) -> Evaluator(Nil) {
         }
       }
     }
-    ast.IfStatement(condition:, if_branch:, else_branch:) -> todo
+    ast.IfStatement(condition:, if_branch:, else_branch:) -> {
+      use condition_result <- state.bind(eval_expr(condition))
+      case condition_result {
+        Ok(condition) -> {
+          case expr_truthy(condition), else_branch {
+            True, _ -> eval_statement(if_branch)
+            False, Ok(else_branch) -> eval_statement(else_branch)
+            False, Error(Nil) -> state.return(Nil)
+          }
+        }
+        Error(error_list) -> {
+          use <- record_errors(error_list)
+          state.return(Nil)
+        }
+      }
+    }
+    ast.WhileStatement(condition:, body:) -> todo 
     ast.Block(statement_list) -> {
+      // New variable scope for block
       use _ <- state.bind(
         state.modify(fn(state) {
           InterpreterState(
             ..state,
-            environment: Environment(dict.new(), Ok(state.environment)),
+            environment: Environment(
+              current_scope: dict.new(),
+              enclosing_scope: Ok(state.environment),
+            ),
           )
         }),
       )
@@ -540,6 +560,7 @@ fn eval_statement(statement: ast.Declaration) -> Evaluator(Nil) {
         run: eval_statement,
         over: statement_list,
       ))
+      // Drop back to outer scope
       use _ <- state.bind(
         state.modify(fn(state) {
           let assert InterpreterState(
