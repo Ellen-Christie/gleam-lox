@@ -486,6 +486,28 @@ fn eval_expr(expression: ast.Expr) -> Evaluator(ExprResult) {
   }
 }
 
+fn eval_while_statement(
+  condition: ast.Expr,
+  body: ast.Declaration,
+) -> Evaluator(Nil) {
+  use condition_result <- state.bind(eval_expr(condition))
+  case condition_result {
+    Ok(condition_value) -> {
+      case expr_truthy(condition_value) {
+        True -> {
+          use _ <- state.bind(eval_statement(body))
+          eval_while_statement(condition, body)
+        }
+        False -> state.return(Nil)
+      }
+    }
+    Error(error_list) -> {
+      use <- record_errors(error_list)
+      state.return(Nil)
+    }
+  }
+}
+
 fn eval_statement(statement: ast.Declaration) -> Evaluator(Nil) {
   case statement {
     ast.PrintStatement(expression) -> {
@@ -542,7 +564,8 @@ fn eval_statement(statement: ast.Declaration) -> Evaluator(Nil) {
         }
       }
     }
-    ast.WhileStatement(condition:, body:) -> todo 
+    ast.WhileStatement(condition:, body:) ->
+      eval_while_statement(condition, body)
     ast.Block(statement_list) -> {
       // New variable scope for block
       use _ <- state.bind(

@@ -62,11 +62,14 @@ fn parse_token(
   token_string: String,
   constructor_function: fn(Position) -> a,
 ) -> pc.Parser(a) {
-  use current_position <- pc.sequence(pc.get_position())
-  pc.parse_as(
-    string_without_trailing_whitespace(token_string),
-    constructor_function(current_position),
-  )
+  {
+    use current_position <- pc.sequence(pc.get_position())
+    pc.parse_as(
+      string_without_trailing_whitespace(token_string),
+      constructor_function(current_position),
+    )
+  }
+  |> pc.label(token_string)
 }
 
 fn parse_indentifier() -> pc.Parser(ast.Identifier) {
@@ -82,53 +85,72 @@ fn parse_indentifier() -> pc.Parser(ast.Identifier) {
 }
 
 fn parse_grouping() -> pc.Parser(ast.Expr) {
-  use _ <- pc.sequence(character_without_trailing_whitespace("("))
-  use result <- pc.sequence(parse_expr())
-  use _ <- pc.sequence(character_without_trailing_whitespace(")"))
-  pc.return(ast.Grouping(result))
-  // use result <- pc.sequence(pc.bracket(character_without_trailing_whitespace("("), parse_expr(), pc.char(")")))
-  // pc.return(ast.Grouping(result))
+  {
+    use _ <- pc.sequence(character_without_trailing_whitespace("("))
+    use result <- pc.sequence(parse_expr())
+    use _ <- pc.sequence(character_without_trailing_whitespace(")"))
+    pc.return(ast.Grouping(result))
+    // use result <- pc.sequence(pc.bracket(character_without_trailing_whitespace("("), parse_expr(), pc.char(")")))
+    // pc.return(ast.Grouping(result))
+  }
+  |> pc.label("a Grouping")
 }
 
 fn parse_literal_string() -> pc.Parser(ast.Expr) {
-  use current_position <- pc.sequence(pc.get_position())
-  use _ <- pc.sequence(pc.char("\""))
-  use str <- pc.sequence(pc.string_until("\""))
-  use _ <- pc.sequence(character_without_trailing_whitespace("\""))
-  pc.return(ast.LiteralString(str, current_position))
+  {
+    use current_position <- pc.sequence(pc.get_position())
+    use _ <- pc.sequence(pc.char("\""))
+    use str <- pc.sequence(pc.string_until("\""))
+    use _ <- pc.sequence(character_without_trailing_whitespace("\""))
+    pc.return(ast.LiteralString(str, current_position))
+  }
+  |> pc.label("a String")
 }
 
 fn parse_literal_number() -> pc.Parser(ast.Expr) {
-  use current_position <- pc.sequence(pc.get_position())
-  use num <- pc.sequence(discard_trailing_whitespace(pc.number()))
-  pc.return(ast.LiteralNumber(num, current_position))
+  {
+    use current_position <- pc.sequence(pc.get_position())
+    use num <- pc.sequence(discard_trailing_whitespace(pc.number()))
+    pc.return(ast.LiteralNumber(num, current_position))
+  }
+  |> pc.label("a Number")
 }
 
 fn parse_literal_bool() -> pc.Parser(ast.Expr) {
-  pc.choice(
-    parse_token("true", ast.LiteralBool(True, _)),
-    parse_token("false", ast.LiteralBool(False, _)),
-  )
+  {
+    pc.choice(
+      parse_token("true", ast.LiteralBool(True, _)),
+      parse_token("false", ast.LiteralBool(False, _)),
+    )
+  }
+  |> pc.label("a Boolean")
 }
 
 fn parse_variable() -> pc.Parser(ast.Expr) {
-  use identifier_to_wrap <- pc.sequence(parse_indentifier())
-  pc.return(ast.Variable(identifier_to_wrap))
+  {
+    use identifier_to_wrap <- pc.sequence(parse_indentifier())
+    pc.return(ast.Variable(identifier_to_wrap))
+  }
+  |> pc.label("a Variable")
 }
 
 fn parse_expr() -> pc.Parser(ast.Expr) {
-  parse_assignment()
+  { parse_assignment() }
+  |> pc.label("an Expression")
 }
 
 fn parse_primary() -> pc.Parser(ast.Expr) {
-  pc.choice_list([
-    parse_literal_number(),
-    parse_literal_string(),
-    parse_literal_bool(),
-    parse_token("Nil", ast.LoxNil),
-    parse_grouping(),
-    parse_variable(),
-  ])
+  {
+    pc.choice_list([
+      parse_literal_number(),
+      parse_literal_string(),
+      parse_literal_bool(),
+      parse_token("Nil", ast.LoxNil),
+      parse_grouping(),
+      parse_variable(),
+    ])
+  }
+  |> pc.label("a Primary Expression")
 }
 
 fn parse_unary_operator() -> pc.Parser(ast.UnaryOperator) {
@@ -164,10 +186,10 @@ fn parse_term() -> pc.Parser(ast.Expr) {
 
 fn parse_comparator_token() -> pc.Parser(ast.BinaryOperator) {
   pc.choice_list([
-    pc.try(parse_token(">", ast.GREATER)),
-    parse_token(">=", ast.GREATEREQUAL),
-    pc.try(parse_token("<", ast.LESS)),
-    parse_token("<=", ast.LESSEQUAL),
+    pc.try(parse_token(">=", ast.GREATEREQUAL)),
+    parse_token(">", ast.GREATER),
+    pc.try(parse_token("<=", ast.LESSEQUAL)),
+    parse_token("<", ast.LESS),
   ])
 }
 
@@ -203,11 +225,11 @@ fn parse_binary(
 }
 
 fn parse_logical_and() -> pc.Parser(ast.Expr) {
-  parse_logical(parse_equality(), parse_token("and", ast.LOGICALAND(_)))
+  parse_logical(parse_equality(), parse_token("and", ast.LOGICALAND))
 }
 
 fn parse_logical_or() -> pc.Parser(ast.Expr) {
-  parse_logical(parse_logical_and(), parse_token("or", ast.LOGICALOR(_)))
+  parse_logical(parse_logical_and(), parse_token("or", ast.LOGICALOR))
 }
 
 fn parse_logical(
@@ -242,81 +264,127 @@ fn parse_assignment() -> pc.Parser(ast.Expr) {
 }
 
 fn parse_print_statement() -> pc.Parser(ast.Declaration) {
-  use _ <- pc.sequence(pc.try(string_without_trailing_whitespace("print ")))
-  use expression <- pc.sequence(parse_expr())
-  use _ <- pc.sequence(character_without_trailing_whitespace(";"))
-  pc.return(ast.PrintStatement(expression))
+  {
+    use _ <- pc.sequence(pc.try(string_without_trailing_whitespace("print ")))
+    use expression <- pc.sequence(parse_expr())
+    use _ <- pc.sequence(character_without_trailing_whitespace(";"))
+    pc.return(ast.PrintStatement(expression))
+  }
+  |> pc.label("a Print Statement")
 }
 
 fn parse_expression_statement() -> pc.Parser(ast.Declaration) {
-  use expression <- pc.sequence(parse_expr())
-  use _ <- pc.sequence(character_without_trailing_whitespace(";"))
-  pc.return(ast.ExpressionStatement(expression))
+  {
+    use expression <- pc.sequence(parse_expr())
+    use _ <- pc.sequence(character_without_trailing_whitespace(";"))
+    pc.return(ast.ExpressionStatement(expression))
+  }
+  |> pc.label("an Expression Statement")
 }
 
 fn parse_if_statement() -> pc.Parser(ast.Declaration) {
-  use _ <- pc.sequence(string_without_trailing_whitespace("if"))
-  use _ <- pc.sequence(character_without_trailing_whitespace("("))
-  use condition <- pc.sequence(parse_expr())
-  use _ <- pc.sequence(character_without_trailing_whitespace(")"))
-  use if_branch <- pc.sequence(parse_statement())
-  use else_branch <- pc.sequence(
-    pc.once_or_none({
-      use _ <- pc.sequence(string_without_trailing_whitespace("else "))
-      parse_statement()
-    }),
-  )
-  pc.return(ast.IfStatement(condition:, if_branch:, else_branch:))
+  {
+    use _ <- pc.sequence(pc.try(string_without_trailing_whitespace("if")))
+    use _ <- pc.sequence(character_without_trailing_whitespace("("))
+    use condition <- pc.sequence(parse_expr())
+    use _ <- pc.sequence(character_without_trailing_whitespace(")"))
+    use if_branch <- pc.sequence(parse_statement())
+    use else_branch <- pc.sequence(
+      pc.once_or_none({
+        use _ <- pc.sequence(string_without_trailing_whitespace("else "))
+        parse_statement()
+      }),
+    )
+    pc.return(ast.IfStatement(condition:, if_branch:, else_branch:))
+  }
+  |> pc.label("an If Statement")
 }
 
 fn parse_while_statement() -> pc.Parser(ast.Declaration) {
-  use _ <- pc.sequence(string_without_trailing_whitespace("while"))
-  use _ <- pc.sequence(character_without_trailing_whitespace("("))
-  use condition <- pc.sequence(parse_expr())
-  use _ <- pc.sequence(character_without_trailing_whitespace(")"))
-  use body <- pc.sequence(parse_statement())
-  pc.return(ast.WhileStatement(condition:, body:))
+  {
+    use _ <- pc.sequence(pc.try(string_without_trailing_whitespace("while")))
+    use _ <- pc.sequence(character_without_trailing_whitespace("("))
+    use condition <- pc.sequence(parse_expr())
+    use _ <- pc.sequence(character_without_trailing_whitespace(")"))
+    use body <- pc.sequence(parse_statement())
+    pc.return(ast.WhileStatement(condition:, body:))
+  }
+  |> pc.label("a While Loop")
+}
+
+fn parse_for_statement() -> pc.Parser(ast.Declaration) {
+  {
+    use _ <- pc.sequence(pc.try(string_without_trailing_whitespace("for")))
+    use _ <- pc.sequence(character_without_trailing_whitespace("("))
+    use initializer <- pc.sequence(parse_variable_declaration())
+    use condition <- pc.sequence(parse_expr())
+    use _ <- pc.sequence(string_without_trailing_whitespace(";"))
+    use increment <- pc.sequence(parse_expr())
+    use _ <- pc.sequence(string_without_trailing_whitespace(")"))
+    use body <- pc.sequence(parse_statement())
+    pc.return(
+      ast.Block(statement_list: [
+        initializer,
+        ast.WhileStatement(
+          condition: condition,
+          body: ast.Block(statement_list: [
+            body,
+            ast.ExpressionStatement(increment),
+          ]),
+        ),
+      ]),
+    )
+  }
 }
 
 fn parse_block() -> pc.Parser(ast.Declaration) {
-  use _ <- pc.sequence(character_without_trailing_whitespace("{"))
-  use statements <- pc.sequence(pc.many(parse_declaration()))
-  use _ <- pc.sequence(character_without_trailing_whitespace("}"))
-  pc.return(ast.Block(statements))
+  {
+    use _ <- pc.sequence(character_without_trailing_whitespace("{"))
+    use statements <- pc.sequence(pc.many(parse_declaration()))
+    use _ <- pc.sequence(character_without_trailing_whitespace("}"))
+    pc.return(ast.Block(statements))
+  }
+  |> pc.label("a Block")
 }
 
 fn parse_statement() -> pc.Parser(ast.Declaration) {
   pc.choice_list([
     parse_print_statement(),
-    parse_expression_statement(),
     parse_if_statement(),
     parse_while_statement(),
+    parse_for_statement(),
+    parse_expression_statement(),
     parse_block(),
   ])
+  |> pc.label("a Statement")
 }
 
 fn parse_variable_declaration() -> pc.Parser(ast.Declaration) {
-  use _ <- pc.sequence(pc.try(string_without_trailing_whitespace("var ")))
-  use identifier <- pc.sequence(parse_indentifier())
-  use value_to_assign <- pc.sequence(
-    pc.once_or_none({
-      use _ <- pc.sequence(character_without_trailing_whitespace("="))
-      parse_expr()
-    }),
-  )
-  use current_position <- pc.sequence(pc.get_position())
-  let value_to_assign = {
-    case value_to_assign {
-      Error(Nil) -> ast.LoxNil(current_position)
-      Ok(other) -> other
+  {
+    use _ <- pc.sequence(pc.try(string_without_trailing_whitespace("var ")))
+    use identifier <- pc.sequence(parse_indentifier())
+    use value_to_assign <- pc.sequence(
+      pc.once_or_none({
+        use _ <- pc.sequence(character_without_trailing_whitespace("="))
+        parse_expr()
+      }),
+    )
+    use current_position <- pc.sequence(pc.get_position())
+    let value_to_assign = {
+      case value_to_assign {
+        Error(Nil) -> ast.LoxNil(current_position)
+        Ok(other) -> other
+      }
     }
+    use _ <- pc.sequence(character_without_trailing_whitespace(";"))
+    pc.return(ast.VariableDeclaration(identifier, value_to_assign))
   }
-  use _ <- pc.sequence(character_without_trailing_whitespace(";"))
-  pc.return(ast.VariableDeclaration(identifier, value_to_assign))
+  |> pc.label("a Variable Declaration")
 }
 
 fn parse_declaration() -> pc.Parser(ast.Declaration) {
   pc.choice(parse_variable_declaration(), parse_statement())
+  |> pc.label("a Declaration")
 }
 
 fn parse_program() -> pc.Parser(ast.Program) {

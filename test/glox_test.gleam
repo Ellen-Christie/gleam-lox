@@ -24,6 +24,10 @@ pub fn arithmetic_test() -> Nil {
   prints("print (7+5)*3-2+1;", "35.0")
 }
 
+pub fn greater_equal_test() -> Nil {
+  prints("print 2>=1;", "True")
+}
+
 pub fn spacing_test() -> Nil {
   prints("print ( 7 + 5 ) * 3 - 2 + 1 ;", "35.0")
 }
@@ -96,3 +100,22 @@ pub fn logical_or_short_circuits_test() -> Nil {
   prints("var x = 1; true or (x = x + 1); print x;", "1.0")
 }
 
+pub fn if_statement_if_branch_test() -> Nil {
+  prints("if (1+1==2) print \"math works\"; else print \"math doesn't work\";", "math works")
+}
+
+pub fn if_statement_else_branch_test() -> Nil {
+  prints("if (1+1==3) print \"math doesn't work\"; else print \"math works\";", "math works")
+}
+
+pub fn if_statement_no_else_branch_test() -> Nil {
+  prints("if(true==false) print \"borked\"; print \"okay\";", "okay")
+}
+
+pub fn while_statement_test() -> Nil {
+  prints_these("var i = 5; while(i >= 0) {print i; i = i - 1;} print \"done\";", ["5.0", "4.0", "3.0", "2.0", "1.0", "0.0", "done"])
+}
+
+pub fn for_statement_test() -> Nil {
+  prints_these("for(var i = 5; i >= 0; i = i - 1) print i;",  ["5.0", "4.0", "3.0", "2.0", "1.0", "0.0"])
+}
