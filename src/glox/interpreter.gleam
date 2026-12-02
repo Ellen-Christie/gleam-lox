@@ -491,113 +491,114 @@ fn eval_expr(expression: ast.Expr) -> Evaluator(ExprResult) {
   }
 }
 
-fn eval_while_statement(
+fn eval_print_statement(
+  expression: ast.Expr,
+) -> Evaluator(Result(Nil, List(EvalError))) {
+  use expression_value <- state.try_bind(eval_expr(expression))
+  let to_print = eval_return_value_to_string(expression_value)
+  // Prints line to standard output
+  io.println(to_print)
+  // Logs line to the program's list of printed lines (for testing, and the like)
+  use <- lox_print(to_print)
+  state.return(Ok(Nil))
+}
+
+fn eval_expression_statement(
+  expression: ast.Expr,
+) -> Evaluator(Result(Nil, List(EvalError))) {
+  use _ <- state.try_bind(eval_expr(expression))
+  state.return(Ok(Nil))
+}
+
+fn eval_variable_declaration(
+  name: ast.Identifier,
+  initialiser,
+) -> Evaluator(Result(Nil, List(EvalError))) {
+  use variable <- state.try_bind(eval_expr(initialiser))
+  use <- define_var(name, variable)
+  state.return(Ok(Nil))
+}
+
+fn eval_if_statement(
   condition: ast.Expr,
-  body: ast.Declaration,
-) -> Evaluator(Nil) {
-  use condition_result <- state.bind(eval_expr(condition))
-  case condition_result {
-    Ok(condition_value) -> {
-      case expr_truthy(condition_value) {
-        True -> {
-          use _ <- state.bind(eval_statement(body))
-          eval_while_statement(condition, body)
-        }
-        False -> state.return(Nil)
-      }
+  if_branch: ast.Declaration,
+  else_branch: Result(ast.Declaration, Nil),
+) -> Evaluator(Result(Nil, List(EvalError))) {
+  use condition_value <- state.try_bind(eval_expr(condition))
+  case expr_truthy(condition_value), else_branch {
+    True, _ -> {
+      use _ <- state.bind(eval_statement(if_branch))
+      state.return(Ok(Nil))
     }
-    Error(error_list) -> {
-      use <- record_errors(error_list)
-      state.return(Nil)
+    False, Ok(else_branch) -> {
+      use _ <- state.bind(eval_statement(else_branch))
+      state.return(Ok(Nil))
     }
+    False, Error(Nil) -> state.return(Ok(Nil))
   }
 }
 
+fn eval_while_statement(
+  condition: ast.Expr,
+  body: ast.Declaration,
+) -> Evaluator(Result(Nil, List(EvalError))) {
+  use condition_value <- state.try_bind(eval_expr(condition))
+  case expr_truthy(condition_value) {
+    True -> {
+      use _ <- state.bind(eval_statement(body))
+      eval_while_statement(condition, body)
+    }
+    False -> state.return(Ok(Nil))
+  }
+}
+
+fn eval_block_statement(
+  statement_list: List(ast.Declaration),
+) -> Evaluator(Result(Nil, List(EvalError))) {
+  // New variable scope for block
+  use _ <- state.bind(
+    state.modify(fn(state) {
+      InterpreterState(
+        ..state,
+        environment: Environment(
+          current_scope: dict.new(),
+          enclosing_scope: Ok(state.environment),
+        ),
+      )
+    }),
+  )
+  use _ <- state.bind(state.for_each(run: eval_statement, over: statement_list))
+  // Drop back to outer scope
+  use _ <- state.bind(
+    state.modify(fn(state) {
+      let assert InterpreterState(
+        environment: Environment(enclosing_scope: Ok(outer_scope), ..),
+        ..,
+      ) = state
+      InterpreterState(..state, environment: outer_scope)
+    }),
+  )
+  state.return(Ok(Nil))
+}
+
 fn eval_statement(statement: ast.Declaration) -> Evaluator(Nil) {
-  case statement {
-    ast.PrintStatement(expression) -> {
-      use evaluated_expression_result <- state.bind(eval_expr(expression))
-      case evaluated_expression_result {
-        Ok(expression_value) -> {
-          let to_print = eval_return_value_to_string(expression_value)
-          io.println(to_print)
-          use <- lox_print(to_print)
-          state.return(Nil)
-        }
-        Error(err_list) -> {
-          use <- record_errors(err_list)
-          state.return(Nil)
-        }
-      }
-    }
-    ast.ExpressionStatement(expression) -> {
-      use evaluated_expression_result <- state.bind(eval_expr(expression))
-      case evaluated_expression_result {
-        Ok(_) -> state.return(Nil)
-        Error(error_list) -> {
-          use <- record_errors(error_list)
-          state.return(Nil)
-        }
-      }
-    }
-    ast.VariableDeclaration(name, initialiser) -> {
-      use variable_result <- state.bind(eval_expr(initialiser))
-      case variable_result {
-        Ok(variable) -> {
-          use <- define_var(name, variable)
-          state.return(Nil)
-        }
-        Error(error_list) -> {
-          use <- record_errors(error_list)
-          state.return(Nil)
-        }
-      }
-    }
-    ast.IfStatement(condition:, if_branch:, else_branch:) -> {
-      use condition_result <- state.bind(eval_expr(condition))
-      case condition_result {
-        Ok(condition) -> {
-          case expr_truthy(condition), else_branch {
-            True, _ -> eval_statement(if_branch)
-            False, Ok(else_branch) -> eval_statement(else_branch)
-            False, Error(Nil) -> state.return(Nil)
-          }
-        }
-        Error(error_list) -> {
-          use <- record_errors(error_list)
-          state.return(Nil)
-        }
-      }
-    }
+  let chosen_evaluator = case statement {
+    ast.PrintStatement(expression) -> eval_print_statement(expression)
+    ast.ExpressionStatement(expression) -> eval_expression_statement(expression)
+    ast.VariableDeclaration(name, initialiser) ->
+      eval_variable_declaration(name, initialiser)
+    ast.IfStatement(condition:, if_branch:, else_branch:) ->
+      eval_if_statement(condition, if_branch, else_branch)
     ast.WhileStatement(condition:, body:) ->
       eval_while_statement(condition, body)
-    ast.Block(statement_list) -> {
-      // New variable scope for block
-      use _ <- state.bind(
-        state.modify(fn(state) {
-          InterpreterState(
-            ..state,
-            environment: Environment(
-              current_scope: dict.new(),
-              enclosing_scope: Ok(state.environment),
-            ),
-          )
-        }),
-      )
-      use _ <- state.bind(state.for_each(
-        run: eval_statement,
-        over: statement_list,
-      ))
-      // Drop back to outer scope
-      use _ <- state.bind(
-        state.modify(fn(state) {
-          let assert InterpreterState(
-            environment: Environment(enclosing_scope: Ok(outer_scope), ..),
-            ..,
-          ) = state
-          InterpreterState(..state, environment: outer_scope)
-        }),
-      )
+    ast.Block(statement_list) -> eval_block_statement(statement_list)
+  }
+
+  use eval_result <- state.bind(chosen_evaluator)
+  case eval_result {
+    Ok(Nil) -> state.return(Nil)
+    Error(error_list) -> {
+      use <- record_errors(error_list)
       state.return(Nil)
     }
   }
