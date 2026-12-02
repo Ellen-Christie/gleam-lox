@@ -92,12 +92,14 @@ pub type EvalError {
   BinaryInvalidArgumentType(
     operator: ast.BinaryOperator,
     invalid_arguments: #(ExprReturnType, ExprReturnType),
+    // Takes two values, but only cares for their type.
     expected_arguments: List(#(ExprReturnType, ExprReturnType)),
   )
 
   UnaryInvalidArgumentType(
     operator: ast.UnaryOperator,
     invalid_arguments: ExprReturnType,
+    // Same here.
     expected_arguments: List(ExprReturnType),
   )
 
@@ -337,18 +339,9 @@ fn eval_binary(
         // Addition is also the string concatenation operator
         ExprNumber(left_number), ast.PLUS(_), ExprNumber(right_number) ->
           state.return(Ok(ExprNumber(left_number +. right_number)))
-        ExprString(left_string), ast.PLUS(_), other_right ->
-          state.return(
-            Ok(ExprString(
-              left_string <> eval_return_value_to_string(other_right),
-            )),
-          )
-        other_left, ast.PLUS(_), ExprString(right_string) ->
-          state.return(
-            Ok(ExprString(
-              eval_return_value_to_string(other_left) <> right_string,
-            )),
-          )
+        ExprString(left_string), ast.PLUS(_), ExprString(right_string) ->
+          state.return(Ok(ExprString(left_string <> right_string)))
+        // If addtition recieves a pair of arguments that is not number or strings, error
         other_left, ast.PLUS(_) as operator, other_right ->
           state.return(
             Error([
@@ -359,8 +352,11 @@ fn eval_binary(
             ]),
           )
 
+        // Subtraction
         ExprNumber(left_number), ast.MINUS(_), ExprNumber(right_number) ->
           state.return(Ok(ExprNumber(left_number -. right_number)))
+
+        // Division, throws an error when dividing by zero
         ExprNumber(left_number), ast.DIVIDE(position), ExprNumber(right_number)
         -> {
           case right_number {
@@ -368,17 +364,27 @@ fn eval_binary(
             _ -> state.return(Ok(ExprNumber(left_number /. right_number)))
           }
         }
+        // Multiplication
         ExprNumber(left_number), ast.TIMES(_), ExprNumber(right_number) ->
           state.return(Ok(ExprNumber(left_number *. right_number)))
+
+        // Greater-than
         ExprNumber(left_number), ast.GREATER(_), ExprNumber(right_number) ->
           state.return(Ok(ExprBool(left_number >. right_number)))
+
+        // Greater-than or equals
         ExprNumber(left_number), ast.GREATEREQUAL(_), ExprNumber(right_number)
         -> state.return(Ok(ExprBool(left_number >=. right_number)))
+
+        // Less-than
         ExprNumber(left_number), ast.LESS(_), ExprNumber(right_number) ->
           state.return(Ok(ExprBool(left_number <. right_number)))
+
+        // Less-than or equals 
         ExprNumber(left_number), ast.LESSEQUAL(_), ExprNumber(right_number) ->
           state.return(Ok(ExprBool(left_number <=. right_number)))
 
+        // If any operation other than addition recieves a non-number argument, error
         left_other, ast.MINUS(_) as operator, right_other
         | left_other, ast.DIVIDE(_) as operator, right_other
         | left_other, ast.TIMES(_) as operator, right_other
@@ -407,11 +413,7 @@ fn expr_truthy(expression: ExprReturnType) -> Bool {
 }
 
 fn negate_expr(expression: ExprReturnType) -> Evaluator(ExprResult) {
-  case expression {
-    ExprNil -> state.return(Ok(ExprBool(True)))
-    ExprBool(boolean) -> state.return(Ok(ExprBool(!boolean)))
-    _ -> state.return(Ok(ExprBool(False)))
-  }
+  state.return(Ok(ExprBool(!expr_truthy(expression))))
 }
 
 fn eval_unary(
@@ -423,9 +425,12 @@ fn eval_unary(
     Error(_) as err -> state.return(err)
     Ok(expression_value) -> {
       case operator, expression_value {
+        // Boolean negation
         ast.BOOLNEGATE(_), value -> negate_expr(value)
+        // Numerical negation
         ast.NUMNEGATE(_), ExprNumber(number) ->
           state.return(Ok(ExprNumber(float.negate(number))))
+        // If numerical negation recives an argument that is not a number, error
         ast.NUMNEGATE(_) as operator, invalid_value ->
           state.return(
             Error([
