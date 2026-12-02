@@ -385,6 +385,7 @@ fn eval_binary(
           state.return(Ok(ExprBool(left_number <=. right_number)))
 
         // If any operation other than addition recieves a non-number argument, error
+        // We don't wildcard the operator, because if we did, we would get silent failiures instead of exhaustiveness errors if we added a new binary operator.
         left_other, ast.MINUS(_) as operator, right_other
         | left_other, ast.DIVIDE(_) as operator, right_other
         | left_other, ast.TIMES(_) as operator, right_other
